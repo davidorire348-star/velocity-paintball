@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#101315" />
+    <title>Velocity Paintball — Arena Rush</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath fill='%23c7f34a' d='M5 3h30l-5 34H0z'/%3E%3Ctext x='10' y='29' font-family='Arial' font-weight='900' font-size='28' fill='%23101315'%3EV%3C/text%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Velocity Paintball home">
+          <span class="brand-mark">V</span>
+          <span class="brand-copy">VELOCITY<span>PAINTBALL</span></span>
+        </a>
+        <nav class="main-nav" aria-label="Main navigation">
+          <button class="nav-link active" data-page="play">PLAY</button>
+          <button class="nav-link" data-page="loadout">LOADOUT</button>
+          <button class="nav-link" data-page="career">CAREER</button>
+        </nav>
+        <div class="header-actions">
+          <span class="server-status" id="serverStatus"><i></i><b>CONNECTING</b></span>
+          <button class="currency-chip" data-page="upgrades" aria-label="Open upgrades"><span>✦</span><b id="coinBalance">850</b><small>CR</small></button>
+          <button class="party-chip" data-page="party" aria-label="Open party">＋ <span>PARTY</span><b id="partyCount">1/4</b></button>
+          <button class="account-open" id="accountOpen" aria-label="Sign in to your game account">SIGN IN</button>
+          <button class="admin-open hidden" id="adminOpen" aria-label="Open owner tools">OWNER</button>
+          <div class="player-chip"><span class="online-dot"></span><span id="playerName">RANGER_07</span><span class="level-tag" id="playerLevel">LVL 12</span></div>
+        </div>
+      </header>
+
+      <section class="lobby" id="lobby">
+        <div class="lobby-backdrop" aria-hidden="true"></div>
+        <div class="lobby-content">
+          <div class="season-line"><span class="season-pip"></span> SEASON 04 <span class="line-divider"></span> OPEN PLAY</div>
+          <h1>OWN THE<br /><span>ARENA.</span></h1>
+          <p class="hero-copy">Move fast. Paint faster. Make every shot count.</p>
+          <div class="mode-picker">
+            <div class="mode-card">
+              <div class="mode-icon" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+              <div class="mode-info"><span class="eyebrow">SELECTED MODE</span><strong id="selectedModeName">TEAM SKIRMISH</strong><small id="selectedModeDetails">BOT MATCH · FIRST TO 25</small></div>
+              <button class="mode-arrow" id="modeToggle" aria-label="Choose game mode" aria-expanded="false">⌄</button>
+            </div>
+            <div class="mode-menu hidden" id="modeMenu">
+              <button data-mode="skirmish"><strong>TEAM SKIRMISH</strong><small>SOLO VS BOTS · FIRST TO 25</small></button>
+              <button data-mode="duel"><strong>ONLINE DUEL</strong><small>LIVE 1V1 · FIRST TO 10</small><i>ONLINE</i></button>
+              <button data-mode="practice"><strong>PRACTICE RANGE</strong><small>SOLO AIM TRAINING · NO TIMER</small></button>
+            </div>
+          </div>
+          <button class="play-button" id="playButton"><span>▶</span><span id="playButtonLabel">PLAY NOW</span><kbd>ENTER</kbd></button>
+          <div class="quick-stats"><span><i class="stat-icon">✦</i> 1,284 <small>PLAYERS ONLINE</small></span><span class="stat-separator"></span><span><i class="stat-icon yellow">◈</i> 340 <small>IN YOUR REGION</small></span></div>
+          <div class="lobby-tools">
+            <button data-page="upgrades">UPGRADES <span>↗</span></button>
+            <button data-page="codes">REDEEM CODE <span>↗</span></button>
+          </div>
+        </div>
+        <div class="lobby-art">
+          <div class="art-grid"></div>
+          <div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div>
+          <div class="hero-silhouette"><div class="hero-head"></div><div class="hero-body"></div><div class="hero-pack"></div><div class="hero-blaster"></div></div>
+          <div class="paint-splash splash-one"></div><div class="paint-splash splash-two"></div><div class="paint-splash splash-three"></div>
+          <div class="art-caption" id="mapToggle" role="button" tabindex="0" aria-label="Choose arena map" aria-expanded="false"><span id="mapCount">01 / 08</span><strong id="mapDisplayName">NEON<br />YARD</strong><i></i><small>CHOOSE ARENA ▾</small></div>
+          <div class="map-menu hidden" id="mapMenu"></div>
+          <div class="side-label">HIGH SPEED · HIGH IMPACT</div>
+        </div>
+        <div class="lobby-footer"><span>WEEKLY CHALLENGE <b>GET 10 ELIMINATIONS</b></span><span class="challenge-progress"><i></i></span><span>6 / 10</span><span class="footer-spacer"></span><span class="muted">PATCH 1.4.2</span></div>
+      </section>
+
+      <section class="feature-page hidden" id="featurePage" aria-live="polite">
+        <div class="feature-content" id="featureContent"></div>
+      </section>
+
+      <section class="match hidden" id="match" aria-label="Paintball match">
+        <div class="match-head">
+          <div class="match-mode"><span class="live-pip"></span> <span id="matchModeName">TEAM SKIRMISH</span> <small id="matchOpponent">NEON YARD</small></div>
+          <div class="scoreboard"><span class="team-score blue-score" id="blueScore">0</span><span class="score-dash">:</span><span class="team-score orange-score" id="orangeScore">0</span><span class="score-cap" id="scoreCap">FIRST TO 25</span></div>
+          <div class="match-timer" id="timer">05:00</div>
+        </div>
+        <div class="arena-wrap">
+          <canvas id="arena" width="960" height="540" aria-label="Top-down paintball arena"></canvas>
+          <div class="arena-vignette"></div>
+          <div class="crosshair" id="crosshair"><i></i><i></i><i></i><i></i></div>
+          <div class="game-hud">
+            <div class="hud-left"><div class="team-tag"><span class="team-dot blue-dot"></span> YOUR SQUAD</div><div class="health-row"><span>HP</span><div class="health-track"><i id="healthBar"></i></div><b id="healthValue">100</b></div><div class="hud-help">WASD <small>MOVE</small> &nbsp; SHIFT <small>SPRINT</small></div></div>
+            <div class="kill-feed" id="killFeed"></div>
+            <div class="hud-right"><div class="ammo-label">BLASTER <span id="blasterModel">MK-II</span></div><div class="ammo-count"><b id="ammoValue">12</b><span>/ <i id="ammoReserve">48</i></span></div><div class="reload-note">CLICK TO FIRE <span>R RELOAD</span></div></div>
+          </div>
+          <div class="mobile-controls" id="mobileControls" aria-label="Mobile game controls">
+            <div class="touch-stick movement-stick" id="movementStick" aria-label="Move">
+              <span class="stick-label">MOVE</span><span class="stick-knob"></span>
+            </div>
+            <button class="aim-assist-toggle" id="aimAssistToggle" type="button" aria-pressed="true">AIM ASSIST ON</button>
+            <div class="touch-stick aim-stick" id="aimStick" aria-label="Aim">
+              <span class="stick-label">AIM</span><span class="stick-knob"></span>
+            </div>
+            <button class="touch-action touch-reload" id="touchReload" type="button" aria-label="Reload">↻</button>
+            <button class="touch-action touch-fire" id="touchFire" type="button" aria-label="Fire">FIRE</button>
+          </div>
+          <div class="match-start" id="matchStart"><span class="count-number" id="countNumber">3</span><span>GET READY</span></div>
+          <div class="match-result hidden" id="matchResult"><span class="eyebrow">MATCH COMPLETE</span><h2 id="resultTitle">VICTORY</h2><p id="resultCopy">Great run, Ranger.</p><button id="returnButton">BACK TO LOBBY <span>↗</span></button></div>
+          <button class="exit-button" id="exitButton" aria-label="Leave match" title="Leave match">×</button>
+        </div>
+        <div class="match-foot"><span><b>●</b> LIVE MATCH</span><span>ELIMS <strong id="elims">0</strong></span><span>ASSISTS <strong>0</strong></span><span class="foot-spacer"></span><span class="muted">ESC TO LEAVE</span><span class="controls-mini">MOUSE AIM <i>·</i> CLICK SHOOT</span></div>
+      </section>
+      <aside class="chat-dock" id="chatDock" aria-label="Game chat">
+        <button class="chat-toggle" id="chatToggle"><span>▣</span> ARENA CHAT <b id="chatUnread" class="hidden">0</b><i id="chatToggleIcon">−</i></button>
+        <div class="chat-content" id="chatContent">
+          <div class="chat-status" id="chatStatus">Connect to chat with players in the lobby.</div>
+          <div class="chat-messages" id="chatMessages" aria-live="polite"></div>
+          <form class="chat-form" id="chatForm"><input name="message" maxlength="180" autocomplete="off" placeholder="MESSAGE LOBBY..." aria-label="Chat message" /><button type="submit" aria-label="Send message">➤</button></form>
+        </div>
+      </aside>
+      <section class="admin-modal hidden" id="adminModal" role="dialog" aria-modal="true" aria-labelledby="adminTitle">
+        <div class="admin-panel">
+          <button class="admin-close" id="adminClose" aria-label="Close owner tools">×</button>
+          <span class="eyebrow">PRIVATE · OWNER ONLY</span>
+          <h2 id="adminTitle">OWNER CONSOLE</h2>
+          <form class="admin-login-form" id="adminLogin"><input type="password" name="key" autocomplete="current-password" maxlength="160" placeholder="SERVER OWNER KEY" aria-label="Server owner key" required /><button class="action-button">UNLOCK</button></form>
+          <div class="admin-tools hidden" id="adminTools">
+            <div class="admin-wallet">OWNER EARNED CREDITS <strong id="ownerCoins">0</strong></div>
+            <div class="admin-log" id="adminLog" aria-live="polite"></div>
+            <form class="admin-command-form" id="adminCommandForm"><input name="command" autocomplete="off" placeholder="/help" aria-label="Owner command" required /><button class="action-button">RUN</button></form>
+          </div>
+        </div>
+      </section>
+      <section class="account-modal hidden" id="googleAuthModal" role="dialog" aria-modal="true" aria-labelledby="accountTitle">
+        <div class="account-panel">
+          <button class="account-close" id="accountClose" aria-label="Close account dialog">×</button>
+          <span class="eyebrow">PLAYER ACCOUNT</span>
+          <h2 id="accountTitle">SAVE YOUR PROGRESS</h2>
+          <p id="accountStatus">Sign in with Google to keep your game profile, credits, and gear on this server.</p>
+          <div id="googleSignInButton"></div>
+          <button class="account-signout hidden" id="accountSignOut" type="button">SIGN OUT</button>
+          <small class="account-note">Google sign-in is enabled by the game server owner.</small>
+        </div>
+      </section>
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    </main>
+    <script src="./maps.js"></script>
+    <script src="./game.js"></script>
+  </body>
+</html>
