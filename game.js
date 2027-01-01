@@ -50,6 +50,16 @@
     { id: "reload", name: "Fast Hands", icon: "⟳", detail: "Reload 0.02 sec faster per level.", maxLevel: 30 }
   ];
   const redeemableCodes = { FASTSTART: 200, NEONYARD: 150, SPEEDPAINT: 250 };
+  const dummyLeaderboard = [
+    { name: "NEON_NOVA", rank: "DIAMOND I", rating: 2847, wins: 186, elims: 842 },
+    { name: "PAINT_KING", rank: "DIAMOND I", rating: 2794, wins: 171, elims: 790 },
+    { name: "RUSH_RANGER", rank: "PLATINUM III", rating: 2681, wins: 159, elims: 721 },
+    { name: "BLASTBYTE", rank: "PLATINUM II", rating: 2573, wins: 148, elims: 684 },
+    { name: "SPRAYFOX", rank: "PLATINUM I", rating: 2498, wins: 137, elims: 631 },
+    { name: "YARDHawk", rank: "GOLD III", rating: 2388, wins: 125, elims: 594 },
+    { name: "VECTOR_77", rank: "GOLD III", rating: 2316, wins: 119, elims: 552 },
+    { name: "COVERACE", rank: "GOLD II", rating: 2245, wins: 112, elims: 518 }
+  ];
   const guestId = localStorage.getItem("velocity-paintball-player-id") || (() => {
     const id = crypto.randomUUID();
     localStorage.setItem("velocity-paintball-player-id", id);
@@ -309,7 +319,7 @@
         resultTitle.textContent = message.opponentLeft && message.winner === duelSlot ? "OPPONENT LEFT" : result;
         resultTitle.style.color = result === "DEFEAT" ? colors.orange : colors.lime;
         document.querySelector("#resultCopy").textContent = `Final score ${message.score?.[0] ?? 0} : ${message.score?.[1] ?? 0} · +${message.credits || 0} credits`;
-        document.querySelector("#matchResult").classList.remove("hidden");
+        showMatchResult(result.toLowerCase());
         running = false;
         cancelAnimationFrame(raf);
         addChatMessage({ text: `Online duel ended · ${result}.`, notice: true });
@@ -529,7 +539,42 @@
 
   function renderCareer() {
     const progress = Math.max(0, Math.min(100, profile.xp));
-    featureContent.innerHTML = `${pageHeader("PLAYER RECORD", "CAREER", "Your match history and milestones on the road to the top.")}<div class="career-hero"><div class="career-level">${profile.level}</div><div class="career-info"><strong>${escapeHtml(profile.name || "RANGER_07")} · ARENA RUNNER</strong><small>LEVEL ${profile.level} · ${profile.xp}/100 XP TO NEXT LEVEL</small><div class="progress-track"><i style="width:${progress}%"></i></div></div></div><div class="career-stats"><div class="career-stat"><b>${profile.matches}</b><small>MATCHES</small></div><div class="career-stat"><b>${profile.wins}</b><small>WINS</small></div><div class="career-stat"><b>${profile.careerElims}</b><small>ELIMINATIONS</small></div><div class="career-stat"><b>${profile.matches ? Math.round(profile.wins / profile.matches * 100) : 0}%</b><small>WIN RATE</small></div></div><div class="feature-grid"><div class="feature-panel"><h3>CAREER MILESTONES</h3><div class="stat-row"><span>FIRST MATCH</span><strong>${profile.matches ? "COMPLETE" : "NOT STARTED"}</strong></div><div class="stat-row"><span>10 ELIMINATIONS</span><strong>${profile.careerElims >= 10 ? "COMPLETE" : `${profile.careerElims}/10`}</strong></div><div class="stat-row"><span>5 WINS</span><strong>${profile.wins >= 5 ? "COMPLETE" : `${profile.wins}/5`}</strong></div></div><div class="feature-panel"><h3>REWARDS</h3><div class="stat-row"><span>WINS EARN</span><strong>+75 CR · +60 XP</strong></div><div class="stat-row"><span>ELIMINATIONS EARN</span><strong>+10 CR · +15 XP</strong></div><div class="stat-row"><span>MATCH COMPLETE</span><strong>+50 CR · +30 XP</strong></div></div></div>`;
+    const playerRating = 1000 + profile.wins * 28 + profile.careerElims * 3 + profile.level * 12;
+    const playerRank = getDummyRank(playerRating);
+    featureContent.innerHTML = `${pageHeader("PLAYER RECORD", "CAREER", "Your match history and milestones on the road to the top.")}<div class="career-hero"><div class="career-level">${profile.level}</div><div class="career-info"><strong>${escapeHtml(profile.name || "RANGER_07")} · ARENA RUNNER</strong><small>LEVEL ${profile.level} · ${profile.xp}/100 XP TO NEXT LEVEL</small><div class="progress-track"><i style="width:${progress}%"></i></div></div><div class="career-rank"><small>DUMMY RANK</small><strong>${playerRank}</strong><span>${playerRating} RP</span></div></div><div class="career-stats"><div class="career-stat"><b>${profile.matches}</b><small>MATCHES</small></div><div class="career-stat"><b>${profile.wins}</b><small>WINS</small></div><div class="career-stat"><b>${profile.careerElims}</b><small>ELIMINATIONS</small></div><div class="career-stat"><b>${profile.matches ? Math.round(profile.wins / profile.matches * 100) : 0}%</b><small>WIN RATE</small></div></div><div class="feature-grid"><div class="feature-panel"><h3>CAREER MILESTONES</h3><div class="stat-row"><span>FIRST MATCH</span><strong>${profile.matches ? "COMPLETE" : "NOT STARTED"}</strong></div><div class="stat-row"><span>10 ELIMINATIONS</span><strong>${profile.careerElims >= 10 ? "COMPLETE" : `${profile.careerElims}/10`}</strong></div><div class="stat-row"><span>5 WINS</span><strong>${profile.wins >= 5 ? "COMPLETE" : `${profile.wins}/5`}</strong></div></div><div class="feature-panel"><h3>REWARDS</h3><div class="stat-row"><span>WINS EARN</span><strong>+75 CR · +60 XP</strong></div><div class="stat-row"><span>ELIMINATIONS EARN</span><strong>+10 CR · +15 XP</strong></div><div class="stat-row"><span>MATCH COMPLETE</span><strong>+50 CR · +30 XP</strong></div></div></div>`;
+  }
+
+  function getDummyRank(rating) {
+    if (rating >= 2800) return "DIAMOND I";
+    if (rating >= 2600) return "DIAMOND II";
+    if (rating >= 2400) return "PLATINUM I";
+    if (rating >= 2200) return "PLATINUM II";
+    if (rating >= 1900) return "GOLD I";
+    if (rating >= 1600) return "GOLD II";
+    if (rating >= 1300) return "SILVER I";
+    return "BRONZE";
+  }
+
+  function renderLeaderboard() {
+    const playerRating = 1000 + profile.wins * 28 + profile.careerElims * 3 + profile.level * 12;
+    const rows = [...dummyLeaderboard, {
+      name: profile.name || "RANGER_07",
+      rank: getDummyRank(playerRating),
+      rating: playerRating,
+      wins: profile.wins,
+      elims: profile.careerElims,
+      isPlayer: true
+    }].sort((a, b) => b.rating - a.rating);
+    const leaderboardRows = rows.map((player, index) => `
+      <div class="leaderboard-row${player.isPlayer ? " is-player" : ""}">
+        <span class="leaderboard-place">${String(index + 1).padStart(2, "0")}</span>
+        <span class="leaderboard-avatar">${escapeHtml(player.name.slice(0, 1).toUpperCase())}</span>
+        <div class="leaderboard-player"><strong>${escapeHtml(player.name)}${player.isPlayer ? " · YOU" : ""}</strong><small>${escapeHtml(player.rank)}</small></div>
+        <span class="leaderboard-stat"><b>${player.wins}</b><small>WINS</small></span>
+        <span class="leaderboard-stat"><b>${player.elims}</b><small>ELIMS</small></span>
+        <span class="leaderboard-rating"><b>${player.rating}</b><small>RP</small></span>
+      </div>`).join("");
+    featureContent.innerHTML = `${pageHeader("SEASON 04", "LEADERBOARD", "Demo rankings · these players are fictional.")}<div class="leaderboard-panel"><div class="leaderboard-head"><span>RANK</span><span>PLAYER</span><span>WINS</span><span>ELIMS</span><span>RATING</span></div>${leaderboardRows}<div class="demo-leaderboard-note">Dummy leaderboard · not connected to live player rankings.</div></div>`;
   }
 
   function renderPage() {
@@ -538,6 +583,7 @@
     else if (currentPage === "codes") renderCodes();
     else if (currentPage === "party") renderParty();
     else if (currentPage === "career") renderCareer();
+    else if (currentPage === "leaderboard") renderLeaderboard();
   }
 
   document.querySelectorAll("[data-page]").forEach(button => button.addEventListener("click", () => showPage(button.dataset.page)));
@@ -598,6 +644,8 @@
   document.querySelector("#exitButton").addEventListener("click", endMatch);
   document.querySelector("#returnButton").addEventListener("click", () => {
     document.querySelector("#matchResult").classList.add("hidden");
+    document.querySelector("#matchResult").classList.remove("result-victory", "result-defeat", "result-draw");
+    document.querySelector("#victoryConfetti").replaceChildren();
     endMatch();
   });
 
@@ -973,7 +1021,28 @@
     document.querySelector("#resultCopy").textContent = serverProfile
       ? `Final score ${blueScore} : ${orangeScore} · Online rewards are earned in 1v1 duels.`
       : `Final score ${blueScore} : ${orangeScore} · +${creditReward} credits · +${xpReward} XP`;
-    document.querySelector("#matchResult").classList.remove("hidden");
+    showMatchResult(won ? "victory" : "defeat");
+  }
+
+  function showMatchResult(outcome) {
+    const result = document.querySelector("#matchResult");
+    const isVictory = outcome === "victory";
+    const confetti = document.querySelector("#victoryConfetti");
+    result.classList.remove("result-victory", "result-defeat", "result-draw");
+    result.classList.add(`result-${outcome}`);
+    confetti.replaceChildren();
+    if (isVictory) {
+      for (let i = 0; i < 26; i++) {
+        const piece = document.createElement("i");
+        const angle = (i / 26) * Math.PI * 2;
+        piece.style.setProperty("--x", `${Math.cos(angle) * (105 + (i % 4) * 26)}px`);
+        piece.style.setProperty("--y", `${Math.sin(angle) * (85 + (i % 3) * 18)}px`);
+        piece.style.setProperty("--delay", `${(i % 7) * 35}ms`);
+        piece.style.setProperty("--spin", `${180 + (i % 5) * 90}deg`);
+        confetti.append(piece);
+      }
+    }
+    result.classList.remove("hidden");
   }
 
   function applyDuelState(state) {

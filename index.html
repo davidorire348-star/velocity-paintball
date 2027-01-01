@@ -19,6 +19,7 @@
           <button class="nav-link active" data-page="play">PLAY</button>
           <button class="nav-link" data-page="loadout">LOADOUT</button>
           <button class="nav-link" data-page="career">CAREER</button>
+          <button class="nav-link" data-page="leaderboard">RANKINGS</button>
         </nav>
         <div class="header-actions">
           <span class="server-status" id="serverStatus"><i></i><b>CONNECTING</b></span>
@@ -98,7 +99,14 @@
             <button class="touch-action touch-fire" id="touchFire" type="button" aria-label="Fire">FIRE</button>
           </div>
           <div class="match-start" id="matchStart"><span class="count-number" id="countNumber">3</span><span>GET READY</span></div>
-          <div class="match-result hidden" id="matchResult"><span class="eyebrow">MATCH COMPLETE</span><h2 id="resultTitle">VICTORY</h2><p id="resultCopy">Great run, Ranger.</p><button id="returnButton">BACK TO LOBBY <span>↗</span></button></div>
+          <div class="match-result hidden" id="matchResult">
+            <div class="victory-confetti" id="victoryConfetti" aria-hidden="true"></div>
+            <div class="victory-badge" aria-hidden="true"><span>✦</span></div>
+            <span class="eyebrow">MATCH COMPLETE</span>
+            <h2 id="resultTitle">VICTORY</h2>
+            <p id="resultCopy">Great run, Ranger.</p>
+            <button id="returnButton">BACK TO LOBBY <span>↗</span></button>
+          </div>
           <button class="exit-button" id="exitButton" aria-label="Leave match" title="Leave match">×</button>
         </div>
         <div class="match-foot"><span><b>●</b> LIVE MATCH</span><span>ELIMS <strong id="elims">0</strong></span><span>ASSISTS <strong>0</strong></span><span class="foot-spacer"></span><span class="muted">ESC TO LEAVE</span><span class="controls-mini">MOUSE AIM <i>·</i> CLICK SHOOT</span></div>
