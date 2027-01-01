@@ -21,5 +21,9 @@ services:
         value: davidorire348-star
       - key: OWNER_ADMIN_KEY
         generateValue: true
-      - key: GOOGLE_CLIENT_ID
+      - key: ROBLOX_CLIENT_ID
+        sync: false
+      - key: ROBLOX_CLIENT_SECRET
+        sync: false
+      - key: ROBLOX_REDIRECT_URI
         sync: false

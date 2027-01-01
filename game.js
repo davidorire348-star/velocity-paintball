@@ -20,7 +20,7 @@
   const movementStick = document.querySelector("#movementStick");
   const aimStick = document.querySelector("#aimStick");
   let touchMove = { x: 0, y: 0 }, touchAimActive = false, touchAimAngle = 0, touchFiring = false;
-  let aimAssistEnabled = true, authenticated = false, googleClientId = "", googleSdkPromise = null, googleButtonReady = false;
+  let aimAssistEnabled = true, authenticated = false, adminEventAvailable = false, adminEventActive = false, adminPowerCooldown = 0, adminPowerActive = 0;
   let chatWasCollapsed = false;
   const mapCatalog = window.VELOCITY_MAPS;
   let selectedMap = "neon-yard";
@@ -126,66 +126,15 @@
     signOut.classList.toggle("hidden", !isAuthenticated);
     document.querySelector("#accountStatus").textContent = isAuthenticated
       ? `Signed in as ${profile.name}. Your profile is saved to this game server.`
-      : "Sign in with Google to keep your game profile, credits, and gear on this server.";
-  }
-
-  async function loadGoogleSignIn() {
-    const status = document.querySelector("#accountStatus");
-    try {
-      const response = await fetch("/auth/config", { cache: "no-store" });
-      const config = await response.json();
-      if (!response.ok || !config.clientId) {
-        status.textContent = config.message || "Google sign-in is not configured on this game server yet.";
-        return;
-      }
-      googleClientId = config.clientId;
-      if (!window.google?.accounts?.id) {
-        googleSdkPromise ||= new Promise((resolve, reject) => {
-          const script = document.createElement("script");
-          script.src = "https://accounts.google.com/gsi/client";
-          script.async = true;
-          script.onload = resolve;
-          script.onerror = () => reject(new Error("Could not load Google sign-in."));
-          document.head.append(script);
-        });
-        await googleSdkPromise;
-      }
-      if (googleButtonReady) return;
-      window.google.accounts.id.initialize({
-        client_id: googleClientId,
-        callback: async ({ credential }) => {
-          status.textContent = "Verifying your Google account…";
-          try {
-            const result = await fetch("/auth/google", {
-              method: "POST",
-              credentials: "same-origin",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ credential })
-            });
-            const body = await result.json();
-            if (!result.ok) throw new Error(body.message || "Google sign-in was not accepted.");
-            location.reload();
-          } catch (error) {
-            status.textContent = error.message || "Could not sign in. Please try again.";
-          }
-        }
-      });
-      window.google.accounts.id.renderButton(document.querySelector("#googleSignInButton"), {
-        type: "standard", theme: "filled_black", size: "large", text: "continue_with", shape: "rectangular"
-      });
-      googleButtonReady = true;
-    } catch (error) {
-      status.textContent = error.message || "Google sign-in could not be loaded.";
-    }
+      : "Sign in with Roblox to keep your game profile, credits, and gear on this server.";
   }
 
   document.querySelector("#accountOpen").addEventListener("click", () => {
-    document.querySelector("#googleAuthModal").classList.remove("hidden");
-    if (!authenticated) loadGoogleSignIn();
+    document.querySelector("#accountModal").classList.remove("hidden");
   });
-  document.querySelector("#accountClose").addEventListener("click", () => document.querySelector("#googleAuthModal").classList.add("hidden"));
-  document.querySelector("#googleAuthModal").addEventListener("click", event => {
-    if (event.target.id === "googleAuthModal") event.currentTarget.classList.add("hidden");
+  document.querySelector("#accountClose").addEventListener("click", () => document.querySelector("#accountModal").classList.add("hidden"));
+  document.querySelector("#accountModal").addEventListener("click", event => {
+    if (event.target.id === "accountModal") event.currentTarget.classList.add("hidden");
   });
   document.querySelector("#accountSignOut").addEventListener("click", async () => {
     try {
@@ -196,6 +145,11 @@
       document.querySelector("#accountStatus").textContent = error.message;
     }
   });
+  const signInResult = new URLSearchParams(location.search).get("signin");
+  if (signInResult === "success") toastMessage("Roblox account connected.");
+  else if (signInResult === "failed") toastMessage("Roblox sign-in could not be completed.");
+  else if (signInResult === "cancelled") toastMessage("Roblox sign-in was cancelled.");
+  if (signInResult) history.replaceState(null, "", location.pathname);
 
   function sendSocket(type, data = {}) {
     if (!socket || socket.readyState !== WebSocket.OPEN) return false;
@@ -209,8 +163,8 @@
     status.querySelector("b").textContent = online ? "ONLINE" : "OFFLINE";
     document.querySelector("#chatStatus").textContent = message || (online ? "Lobby chat · messages are public." : "Reconnecting to the game server...");
     document.querySelector("#chatForm input").disabled = !online;
-    if (!online && selectedMode === "duel") document.querySelector("#playButtonLabel").textContent = queueing ? "CANCEL SEARCH" : "SERVER OFFLINE";
-    else if (!queueing) document.querySelector("#playButtonLabel").textContent = selectedMode === "duel" ? "FIND A DUEL" : "PLAY NOW";
+    if (!online && (selectedMode === "duel" || selectedMode === "admin")) document.querySelector("#playButtonLabel").textContent = queueing ? "CANCEL SEARCH" : "SERVER OFFLINE";
+    else if (!queueing) document.querySelector("#playButtonLabel").textContent = selectedMode === "duel" || selectedMode === "admin" ? modeConfig[selectedMode][2] : "PLAY NOW";
   }
 
   function applyServerProfile(server) {
@@ -319,6 +273,9 @@
         resultTitle.textContent = message.opponentLeft && message.winner === duelSlot ? "OPPONENT LEFT" : result;
         resultTitle.style.color = result === "DEFEAT" ? colors.orange : colors.lime;
         document.querySelector("#resultCopy").textContent = `Final score ${message.score?.[0] ?? 0} : ${message.score?.[1] ?? 0} · +${message.credits || 0} credits`;
+        adminEventActive = false;
+        match.classList.remove("admin-event-active");
+        document.querySelector("#adminPowerButton").classList.add("hidden");
         showMatchResult(result.toLowerCase());
         running = false;
         cancelAnimationFrame(raf);
@@ -392,15 +349,63 @@
   const modeConfig = {
     skirmish: ["TEAM SKIRMISH", "BOT MATCH · FIRST TO 25", "PLAY NOW"],
     duel: ["ONLINE DUEL", "LIVE 1V1 · FIRST TO 10", "FIND A DUEL"],
+    admin: ["ADMIN ABUSE", "LIVE MONTHLY EVENT · ONLINE 1V1", "FIND EVENT MATCH"],
     practice: ["PRACTICE RANGE", "SOLO AIM TRAINING · NO TIMER", "START PRACTICE"]
   };
+  async function refreshAdminEventStatus() {
+    try {
+      const response = await fetch("/event/status", { cache: "no-store" });
+      if (!response.ok) throw new Error(`Event status returned ${response.status}.`);
+      const status = await response.json();
+      adminEventAvailable = status.active === true;
+      const modeButton = document.querySelector("#adminEventMode");
+      const details = document.querySelector("#adminEventModeDetails");
+      const banner = document.querySelector("#adminEventBanner");
+      const bannerText = document.querySelector("#adminEventStatus");
+      modeButton.disabled = !adminEventAvailable;
+      banner.classList.toggle("is-live", adminEventAvailable);
+      if (adminEventAvailable) {
+        details.textContent = "LIVE · FAIR POWERS FOR BOTH PLAYERS";
+        bannerText.textContent = "ADMIN ABUSE IS LIVE · ONLINE DUELS · FAIR POWERS FOR BOTH PLAYERS";
+      } else {
+        const nextStart = new Date(status.nextStart);
+        if (!Number.isFinite(nextStart.getTime())) throw new Error("The event schedule is invalid.");
+        const hoursUntil = Math.max(0, Math.ceil((nextStart.getTime() - Date.now()) / 3600000));
+        const days = Math.floor(hoursUntil / 24);
+        const hours = hoursUntil % 24;
+        const countdown = days ? `${days}D ${hours}H` : `${hours}H`;
+        details.textContent = `NEXT EVENT IN ${countdown} · UTC`;
+        bannerText.textContent = `NEXT ADMIN ABUSE · ${countdown} · THE 5TH DAY OF EACH MONTH (UTC)`;
+        if (selectedMode === "admin" && !match.classList.contains("hidden")) return;
+        if (selectedMode === "admin" && !featurePage.classList.contains("hidden")) showPage("play");
+        if (selectedMode === "admin") {
+          selectedMode = "skirmish";
+          document.querySelector("#selectedModeName").textContent = modeConfig.skirmish[0];
+          document.querySelector("#selectedModeDetails").textContent = modeConfig.skirmish[1];
+          document.querySelector("#playButtonLabel").textContent = modeConfig.skirmish[2];
+        }
+      }
+    } catch (error) {
+      console.error("Could not refresh the Admin Abuse schedule:", error);
+      adminEventAvailable = false;
+      document.querySelector("#adminEventMode").disabled = true;
+      document.querySelector("#adminEventModeDetails").textContent = "EVENT SCHEDULE UNAVAILABLE";
+      document.querySelector("#adminEventStatus").textContent = "ADMIN ABUSE SCHEDULE UNAVAILABLE";
+    }
+  }
+  refreshAdminEventStatus();
+  window.setInterval(refreshAdminEventStatus, 30000);
   document.querySelector("#modeMenu").addEventListener("click", event => {
     const button = event.target.closest("[data-mode]");
     if (!button) return;
+    if (button.disabled || (button.dataset.mode === "admin" && !adminEventAvailable)) {
+      toastMessage("Admin Abuse opens on the 5th day of each month (UTC).");
+      return;
+    }
     selectedMode = button.dataset.mode;
     document.querySelector("#selectedModeName").textContent = modeConfig[selectedMode][0];
     document.querySelector("#selectedModeDetails").textContent = modeConfig[selectedMode][1];
-    document.querySelector("#playButtonLabel").textContent = selectedMode === "duel" && (!socket || socket.readyState !== WebSocket.OPEN) ? "SERVER OFFLINE" : modeConfig[selectedMode][2];
+    document.querySelector("#playButtonLabel").textContent = (selectedMode === "duel" || selectedMode === "admin") && (!socket || socket.readyState !== WebSocket.OPEN) ? "SERVER OFFLINE" : modeConfig[selectedMode][2];
     document.querySelector("#modeMenu").classList.add("hidden");
     document.querySelector("#modeToggle").setAttribute("aria-expanded", "false");
   });
@@ -650,7 +655,11 @@
   });
 
   function playSelectedMode() {
-    if (selectedMode === "duel") {
+    if (selectedMode === "duel" || selectedMode === "admin") {
+      if (selectedMode === "admin" && !adminEventAvailable) {
+        toastMessage("Admin Abuse only runs on the 5th day of each month (UTC).");
+        return;
+      }
       if (queueing) {
         sendSocket("leaveQueue");
         queueing = false;
@@ -658,7 +667,7 @@
         document.querySelector("#playButtonLabel").textContent = "FIND A DUEL";
         return;
       }
-      if (!sendSocket("queue", { mapId: selectedMap })) return toastMessage("Online matchmaking is unavailable. Check the server connection.");
+      if (!sendSocket("queue", { mapId: selectedMap, mode: selectedMode === "admin" ? "admin-abuse" : "duel" })) return toastMessage("Online matchmaking is unavailable. Check the server connection.");
       queueing = true;
       document.querySelector("#playButton").classList.add("is-searching");
       document.querySelector("#playButtonLabel").textContent = "CANCEL SEARCH";
@@ -674,7 +683,11 @@
     document.querySelector("#matchResult").classList.add("hidden");
     document.querySelector("#matchStart").classList.remove("go");
     document.querySelector("#countNumber").textContent = "3";
-    activeMode = duel ? "duel" : selectedMode;
+    activeMode = duel ? (duel.adminEvent ? "admin" : "duel") : selectedMode;
+    adminEventActive = Boolean(duel?.adminEvent);
+    adminPowerCooldown = 0;
+    adminPowerActive = 0;
+    match.classList.toggle("admin-event-active", adminEventActive);
     chatWasCollapsed = chatDock.classList.contains("collapsed");
     chatDock.classList.add("in-match");
     if (matchMedia("(pointer: coarse), (max-width: 760px)").matches) {
@@ -683,9 +696,9 @@
     }
     onlineMatch = Boolean(duel);
     duelSlot = duel?.slot ?? 0;
-    document.querySelector("#matchModeName").textContent = duel ? "ONLINE DUEL" : modeConfig[activeMode][0];
-    document.querySelector("#matchOpponent").textContent = duel ? duel.opponent.name : activeMode === "practice" ? "AIM TRAINING" : "NEON YARD";
-    document.querySelector("#scoreCap").textContent = duel ? "FIRST TO 10" : activeMode === "practice" ? "PRACTICE" : "FIRST TO 25";
+    document.querySelector("#matchModeName").textContent = duel ? modeConfig[activeMode][0] : modeConfig[activeMode][0];
+    document.querySelector("#matchOpponent").textContent = duel ? adminEventActive ? "MONTHLY EVENT · FAIR POWERS" : duel.opponent.name : activeMode === "practice" ? "AIM TRAINING" : "NEON YARD";
+    document.querySelector("#scoreCap").textContent = duel || activeMode === "admin" ? "FIRST TO 10" : activeMode === "practice" ? "PRACTICE" : "FIRST TO 25";
     document.querySelector("#chatStatus").textContent = duel ? "Duel chat · only you and your opponent can see these messages." : "Lobby chat · messages are public.";
     if (!duel) {
       player = { x: 480, y: 270, r: 13, angle: 0, speed: 0, color: colors.blue, hitFlash: 0 };
@@ -701,6 +714,8 @@
           }))
           : [];
       remotePlayer = null;
+      adminEventActive = false;
+      document.querySelector("#match").classList.remove("admin-event-active");
       remoteShots = [];
     } else {
       bots = [];
@@ -752,6 +767,12 @@
     ammoLabel.textContent = ammo;
     document.querySelector("#ammoReserve").textContent = reserveAmmo;
     document.querySelector("#blasterModel").textContent = selectedWeapon?.model || "MK-II";
+    const powerButton = document.querySelector("#adminPowerButton");
+    powerButton.classList.toggle("hidden", !adminEventActive);
+    powerButton.disabled = !adminEventActive || adminPowerCooldown > 0;
+    powerButton.innerHTML = adminPowerCooldown > 0
+      ? `⚡ DASH · ${Math.ceil(adminPowerCooldown)}S`
+      : adminPowerActive > 0 ? "⚡ DASH ACTIVE" : "⚡ ADMIN DASH <small>Q</small>";
     healthLabel.textContent = health;
     healthBar.style.width = `${health}%`;
     healthBar.style.background = health <= 35 ? colors.orange : colors.lime;
@@ -782,6 +803,10 @@
   function update(dt) {
     if (!onlineMatch && activeMode !== "practice") timeLeft -= dt;
     fireCooldown = Math.max(0, fireCooldown - dt);
+    if (!onlineMatch) {
+      adminPowerCooldown = Math.max(0, adminPowerCooldown - dt);
+      adminPowerActive = Math.max(0, adminPowerActive - dt);
+    }
     player.hitFlash = Math.max(0, player.hitFlash - dt);
     if (reloadTimer > 0) {
       reloadTimer -= dt;
@@ -857,6 +882,7 @@
       if (bot.respawn <= 0) { bot.x = 650 + Math.random() * 230; bot.y = 190 + Math.random() * 180; bot.alive = true; }
       return;
     }
+
     if (bot.target) return;
     bot.cooldown -= dt;
     const distance = Math.hypot(player.x - bot.x, player.y - bot.y);
@@ -871,6 +897,14 @@
       const spread = (Math.random() - .5) * .25;
       fireShot(bot.x, bot.y, bot.angle + spread, "orange", 250);
     }
+  }
+
+  function activateAdminPower() {
+    if (!running || !adminEventActive || adminPowerCooldown > 0) return;
+    if (!onlineMatch || !sendSocket("adminPower")) return;
+    adminPowerCooldown = 14;
+    adminPowerActive = 2.5;
+    updateHud();
   }
 
   function hasLineOfSight(a, b) {
@@ -1047,6 +1081,8 @@
 
   function applyDuelState(state) {
     if (!state?.players || state.players.length < 2) return;
+    adminEventActive = state.adminEvent === true;
+    document.querySelector("#match").classList.toggle("admin-event-active", adminEventActive);
     const mine = state.players[duelSlot];
     const other = state.players[1 - duelSlot];
     if (!mine || !other) return;
@@ -1054,6 +1090,8 @@
     const theirColor = duelSlot === 0 ? colors.orange : colors.blue;
     player = { ...mine, r: 13, color: myColor, hitFlash: 0 };
     remotePlayer = { ...other, r: 13, color: theirColor };
+    adminPowerCooldown = mine.adminPowerCooldown || 0;
+    adminPowerActive = mine.adminPowerActive || 0;
     blueScore = state.players[0].score;
     orangeScore = state.players[1].score;
     health = mine.health;
@@ -1130,6 +1168,7 @@
   touchFire.addEventListener("pointercancel", stopTouchFire);
   touchFire.addEventListener("lostpointercapture", stopTouchFire);
   document.querySelector("#touchReload").addEventListener("click", reload);
+  document.querySelector("#adminPowerButton").addEventListener("click", activateAdminPower);
 
   function clearTouchControls() {
     touchMove = { x: 0, y: 0 };
@@ -1158,6 +1197,7 @@
     }
     if (["w", "a", "s", "d", "shift", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) { keys.add(key); event.preventDefault(); }
     if (key === "r") reload();
+    if (key === "q") activateAdminPower();
     if (key === "escape" && !match.classList.contains("hidden")) endMatch();
     if (key === "enter" && !lobby.classList.contains("hidden") && !["INPUT", "TEXTAREA", "BUTTON"].includes(event.target.tagName)) playSelectedMode();
   });

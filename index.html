@@ -46,9 +46,11 @@
             <div class="mode-menu hidden" id="modeMenu">
               <button data-mode="skirmish"><strong>TEAM SKIRMISH</strong><small>SOLO VS BOTS · FIRST TO 25</small></button>
               <button data-mode="duel"><strong>ONLINE DUEL</strong><small>LIVE 1V1 · FIRST TO 10</small><i>ONLINE</i></button>
+              <button data-mode="admin" id="adminEventMode" disabled><strong>ADMIN ABUSE</strong><small id="adminEventModeDetails">MONTHLY EVENT · CHECK BACK ON THE 5TH</small><i>EVENT</i></button>
               <button data-mode="practice"><strong>PRACTICE RANGE</strong><small>SOLO AIM TRAINING · NO TIMER</small></button>
             </div>
           </div>
+          <div class="admin-event-banner" id="adminEventBanner" aria-live="polite"><span>✦</span><strong id="adminEventStatus">ADMIN ABUSE · LOADING EVENT SCHEDULE</strong></div>
           <button class="play-button" id="playButton"><span>▶</span><span id="playButtonLabel">PLAY NOW</span><kbd>ENTER</kbd></button>
           <div class="quick-stats"><span><i class="stat-icon">✦</i> 1,284 <small>PLAYERS ONLINE</small></span><span class="stat-separator"></span><span><i class="stat-icon yellow">◈</i> 340 <small>IN YOUR REGION</small></span></div>
           <div class="lobby-tools">
@@ -98,6 +100,7 @@
             <button class="touch-action touch-reload" id="touchReload" type="button" aria-label="Reload">↻</button>
             <button class="touch-action touch-fire" id="touchFire" type="button" aria-label="Fire">FIRE</button>
           </div>
+          <button class="admin-power-button hidden" id="adminPowerButton" type="button" aria-label="Use temporary admin event power" aria-keyshortcuts="Q">⚡ ADMIN DASH <small>Q</small></button>
           <div class="match-start" id="matchStart"><span class="count-number" id="countNumber">3</span><span>GET READY</span></div>
           <div class="match-result hidden" id="matchResult">
             <div class="victory-confetti" id="victoryConfetti" aria-hidden="true"></div>
@@ -132,15 +135,15 @@
           </div>
         </div>
       </section>
-      <section class="account-modal hidden" id="googleAuthModal" role="dialog" aria-modal="true" aria-labelledby="accountTitle">
+      <section class="account-modal hidden" id="accountModal" role="dialog" aria-modal="true" aria-labelledby="accountTitle">
         <div class="account-panel">
           <button class="account-close" id="accountClose" aria-label="Close account dialog">×</button>
           <span class="eyebrow">PLAYER ACCOUNT</span>
           <h2 id="accountTitle">SAVE YOUR PROGRESS</h2>
-          <p id="accountStatus">Sign in with Google to keep your game profile, credits, and gear on this server.</p>
-          <div id="googleSignInButton"></div>
+          <p id="accountStatus">Sign in with Roblox to keep your game profile, credits, and gear on this server.</p>
+          <a class="roblox-signin-button" id="robloxSignInButton" href="/auth/roblox">CONTINUE WITH ROBLOX</a>
           <button class="account-signout hidden" id="accountSignOut" type="button">SIGN OUT</button>
-          <small class="account-note">Google sign-in is enabled by the game server owner.</small>
+          <small class="account-note">Roblox sign-in is enabled by the game server owner.</small>
         </div>
       </section>
       <div class="toast" id="toast" role="status" aria-live="polite"></div>

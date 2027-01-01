@@ -11,7 +11,9 @@ const STATIC_FILES = new Set(["index.html", "style.css", "game.js", "maps.js"]);
 const PORT = Number(process.env.PORT || 4173);
 const HOST = process.env.HOST || "0.0.0.0";
 const OWNER_NAME = (process.env.OWNER_NAME || "davidorire348-star").trim().slice(0, 18);
-const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "";
+const ROBLOX_CLIENT_ID = process.env.ROBLOX_CLIENT_ID || "";
+const ROBLOX_CLIENT_SECRET = process.env.ROBLOX_CLIENT_SECRET || "";
+const ROBLOX_REDIRECT_URI = process.env.ROBLOX_REDIRECT_URI || "";
 const CONFIGURED_OWNER_KEY = process.env.OWNER_ADMIN_KEY || "";
 const OWNER_ADMIN_KEY = Buffer.byteLength(CONFIGURED_OWNER_KEY) >= 32 && !CONFIGURED_OWNER_KEY.startsWith("REPLACE_WITH_")
   ? CONFIGURED_OWNER_KEY
@@ -166,7 +168,12 @@ const clients = new Set();
 const queue = [];
 const rooms = new Set();
 const adminAttempts = new Map();
-const googleAuthAttempts = new Map();
+const authAttempts = new Map();
+const pendingRobloxLogins = new Map();
+
+function isAdminAbuseDay(now = new Date()) {
+  return now.getUTCDate() === 5;
+}
 
 function ensureGuest(client, message) {
   if (client.ready) return true;
@@ -225,27 +232,39 @@ function handleChat(client, text) {
 function enterQueue(client, mapId) {
   if (client.room) return send(client, "error", { message: "Leave your current match before queueing." });
   if (queue.includes(client)) return;
+  const queueMode = client.queueMode === "admin-abuse" ? "admin-abuse" : "duel";
+  if (queueMode === "admin-abuse" && !isAdminAbuseDay()) {
+    client.queueMode = "duel";
+    return send(client, "error", { message: "Admin Abuse is only open on the 5th day of each month (UTC)." });
+  }
   client.queueMap = MAP_IDS.includes(mapId) ? mapId : null;
+  client.queueMode = queueMode;
   queue.push(client);
   send(client, "queue", { status: "waiting", playersAhead: queue.length - 1 });
-  if (queue.length >= 2) {
-    const first = queue.shift();
-    const second = queue.shift();
+  const firstIndex = queue.indexOf(client);
+  const secondIndex = queue.findIndex((peer, index) => index !== firstIndex && peer.queueMode === queueMode);
+  if (secondIndex >= 0) {
+    const [second] = queue.splice(secondIndex, 1);
+    const [first] = queue.splice(queue.indexOf(client), 1);
     if (!first || !second || first.closed || second.closed) return;
-    createDuel(first, second, first.queueMap || MAP_IDS[crypto.randomInt(MAP_IDS.length)]);
+    if (queueMode === "admin-abuse" && !isAdminAbuseDay()) {
+      for (const peer of [first, second]) send(peer, "error", { message: "Admin Abuse ended at midnight UTC. Join the regular Online Duel queue instead." });
+      return;
+    }
+    createDuel(first, second, first.queueMap || MAP_IDS[crypto.randomInt(MAP_IDS.length)], queueMode === "admin-abuse");
   } else {
     broadcast("queue", { status: "waiting", playersAhead: 0 }, peer => peer !== client && queue.includes(peer));
   }
 }
 
-function createDuel(first, second, mapId) {
+function createDuel(first, second, mapId, adminEvent = false) {
   const players = [first, second].map((client, index) => {
     const weapon = weapons[client.profile.equipped.weapon] || weapons.pulse;
     return {
       id: client.id, name: client.name, x: index === 0 ? 170 : 790, y: 270, angle: index === 0 ? 0 : Math.PI,
       health: 100, score: 0, fireCooldown: 0, reload: 0, ammo: weapon.magazine, reserve: weapon.magazine * 4,
       weaponId: client.profile.equipped.weapon, magazine: weapon.magazine, interval: weapon.interval, shotSpeed: weapon.speed,
-      upgrades: { ...client.profile.upgrades }
+      upgrades: { ...client.profile.upgrades }, adminPowerActive: 0, adminPowerCooldown: 0
     };
   });
   const room = {
@@ -254,6 +273,7 @@ function createDuel(first, second, mapId) {
     players,
     shots: [],
     mapId,
+    adminEvent,
     timeLeft: 180,
     finished: false,
     last: Date.now(),
@@ -267,7 +287,8 @@ function createDuel(first, second, mapId) {
   for (let i = 0; i < 2; i++) send([first, second][i], "duel", {
     roomId: room.id,
     slot: i,
-    mode: "DUEL",
+    mode: adminEvent ? "ADMIN ABUSE" : "DUEL",
+    adminEvent,
     mapId,
     opponent: { name: [second, first][i].name },
     state: roomSnapshot(room)
@@ -277,7 +298,8 @@ function createDuel(first, second, mapId) {
 
 function roomSnapshot(room) {
   return {
-    players: room.players.map(({ id, name, x, y, angle, health, score, ammo, reserve }) => ({ id, name, x, y, angle, health, score, ammo, reserve })),
+    adminEvent: room.adminEvent,
+    players: room.players.map(({ id, name, x, y, angle, health, score, ammo, reserve, adminPowerActive, adminPowerCooldown }) => ({ id, name, x, y, angle, health, score, ammo, reserve, adminPowerActive, adminPowerCooldown })),
     shots: room.shots.map(({ x, y, team }) => ({ x, y, team })),
     timeLeft: Math.max(0, Math.ceil(room.timeLeft))
   };
@@ -304,6 +326,8 @@ function tickDuel(room) {
     if (!client || client.closed) continue;
     player.fireCooldown = Math.max(0, player.fireCooldown - dt);
     player.reload = Math.max(0, player.reload - dt);
+    player.adminPowerActive = Math.max(0, player.adminPowerActive - dt);
+    player.adminPowerCooldown = Math.max(0, player.adminPowerCooldown - dt);
     if (player.reload === 0 && player.ammo < player.magazine && player._reload) {
       const loaded = Math.min(player.magazine - player.ammo, player.reserve);
       player.ammo += loaded;
@@ -312,7 +336,8 @@ function tickDuel(room) {
     }
     const input = client.input;
     const magnitude = Math.hypot(input.dx, input.dy) || 1;
-    const speed = (input.sprint ? 210 : 150) * (1 + player.upgrades.speed * .01);
+    const eventBoost = player.adminPowerActive > 0 ? 1.7 : 1;
+    const speed = (input.sprint ? 210 : 150) * (1 + player.upgrades.speed * .01) * eventBoost;
     const nextX = Math.max(18, Math.min(942, player.x + input.dx / magnitude * speed * dt));
     const nextY = Math.max(18, Math.min(522, player.y + input.dy / magnitude * speed * dt));
     if (!hitsCover(nextX, player.y, 13, room.mapId)) player.x = nextX;
@@ -475,7 +500,10 @@ function handleMessage(client, message) {
   client.messageTimes.push(now);
   if (!ensureGuest(client, message)) return;
   if (message.type === "chat") return handleChat(client, message.text);
-  if (message.type === "queue") return enterQueue(client, message.mapId);
+  if (message.type === "queue") {
+    client.queueMode = message.mode === "admin-abuse" ? "admin-abuse" : "duel";
+    return enterQueue(client, message.mapId);
+  }
   if (message.type === "leaveQueue") {
     const index = queue.indexOf(client);
     if (index >= 0) queue.splice(index, 1);
@@ -517,6 +545,13 @@ function handleMessage(client, message) {
       player._reload = true;
     }
     return;
+  }
+  if (message.type === "adminPower" && client.room?.adminEvent) {
+    const player = client.room.players[client.roomIndex];
+    if (player.adminPowerCooldown > 0) return;
+    player.adminPowerActive = 2.5;
+    player.adminPowerCooldown = 14;
+    return send(client, "toast", { message: "ADMIN DASH ACTIVATED · 2.5 SEC SPEED BOOST" });
   }
   if (message.type === "purchase") return purchase(client, String(message.id || ""), String(message.kind || ""));
   if (message.type === "redeem") return redeem(client, message.code);
@@ -598,25 +633,6 @@ function isSecureRequest(req) {
   return Boolean(req.socket.encrypted || req.headers["x-forwarded-proto"] === "https");
 }
 
-function readJsonBody(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    let size = 0;
-    let tooLarge = false;
-    req.on("data", chunk => {
-      size += chunk.length;
-      if (size > 8192) tooLarge = true;
-      else chunks.push(chunk);
-    });
-    req.on("end", () => {
-      if (tooLarge) return reject(Object.assign(new Error("Request body is too large."), { statusCode: 413 }));
-      try { resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))); }
-      catch { reject(Object.assign(new Error("Request body must be valid JSON."), { statusCode: 400 })); }
-    });
-    req.on("error", reject);
-  });
-}
-
 function authSessionForRequest(req) {
   const cookie = String(req.headers.cookie || "").split(";").map(part => part.trim())
     .find(part => part.startsWith("vp_session="))?.slice("vp_session=".length);
@@ -637,14 +653,51 @@ function ownerCookie(token, req, maxAge) {
   return `vp_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`;
 }
 
-function googleAuthRateLimit(req) {
+function authRateLimit(req) {
   const address = req.socket.remoteAddress || "unknown";
   const now = Date.now();
-  const recent = (googleAuthAttempts.get(address) || []).filter(timestamp => now - timestamp < 60000);
+  const recent = (authAttempts.get(address) || []).filter(timestamp => now - timestamp < 60000);
   if (recent.length >= 12) return false;
   recent.push(now);
-  googleAuthAttempts.set(address, recent);
+  authAttempts.set(address, recent);
   return true;
+}
+
+function authCookie(req, name, value, path, maxAge) {
+  const secure = isSecureRequest(req) ? "; Secure" : "";
+  return `${name}=${value}; Path=${path}; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+}
+
+function readCookie(req, name) {
+  return String(req.headers.cookie || "").split(";").map(part => part.trim())
+    .find(part => part.startsWith(`${name}=`))?.slice(name.length + 1) || "";
+}
+
+function robloxAuthConfigured() {
+  if (!ROBLOX_CLIENT_ID || !ROBLOX_CLIENT_SECRET || !ROBLOX_REDIRECT_URI) return false;
+  try {
+    const redirect = new URL(ROBLOX_REDIRECT_URI);
+    return redirect.pathname === "/auth/roblox/callback"
+      && (redirect.protocol === "https:" || ["localhost", "127.0.0.1", "::1"].includes(redirect.hostname));
+  } catch {
+    return false;
+  }
+}
+
+function finishAuthRedirect(res, outcome, headers = {}) {
+  res.writeHead(302, { location: `/?signin=${outcome}`, "cache-control": "no-store", ...headers });
+  res.end();
+}
+
+function createPlayerSession(id, now = Date.now()) {
+  for (const [sessionKey, session] of Object.entries(database.authSessions)) {
+    if (!session || session.expiresAt <= now) delete database.authSessions[sessionKey];
+  }
+  const token = crypto.randomBytes(32).toString("base64url");
+  const sessionKey = crypto.createHash("sha256").update(token).digest("hex");
+  database.authSessions[sessionKey] = { id, expiresAt: now + 30 * 24 * 60 * 60 * 1000 };
+  persist();
+  return token;
 }
 
 async function handleAuthRoute(req, res, pathname) {
@@ -653,21 +706,25 @@ async function handleAuthRoute(req, res, pathname) {
       jsonResponse(res, 405, { message: "Method not allowed." }, { allow: "GET" });
       return true;
     }
-    jsonResponse(res, 200, GOOGLE_CLIENT_ID
-      ? { clientId: GOOGLE_CLIENT_ID }
-      : { clientId: "", message: "Google sign-in is not configured on this game server yet." });
+    jsonResponse(res, 200, robloxAuthConfigured()
+      ? { provider: "Roblox", configured: true }
+      : { provider: "Roblox", configured: false, message: "Roblox sign-in is not configured on this game server yet." });
     return true;
   }
-  if (pathname !== "/auth/google" && pathname !== "/auth/logout") return false;
-  if (req.method !== "POST") {
-    jsonResponse(res, 405, { message: "Method not allowed." }, { allow: "POST" });
-    return true;
-  }
-  if (!sameOriginRequest(req)) {
-    jsonResponse(res, 403, { message: "Sign-in requests must come from this game." });
+  if (pathname !== "/auth/roblox" && pathname !== "/auth/roblox/callback" && pathname !== "/auth/logout") return false;
+  if (pathname !== "/auth/logout" && req.method !== "GET") {
+    jsonResponse(res, 405, { message: "Method not allowed." }, { allow: "GET" });
     return true;
   }
   if (pathname === "/auth/logout") {
+    if (req.method !== "POST") {
+      jsonResponse(res, 405, { message: "Method not allowed." }, { allow: "POST" });
+      return true;
+    }
+    if (!sameOriginRequest(req)) {
+      jsonResponse(res, 403, { message: "Sign-out requests must come from this game." });
+      return true;
+    }
     const cookie = String(req.headers.cookie || "").split(";").map(part => part.trim())
       .find(part => part.startsWith("vp_session="))?.slice("vp_session=".length);
     if (cookie && /^[A-Za-z0-9_-]{40,48}$/.test(cookie)) {
@@ -677,66 +734,137 @@ async function handleAuthRoute(req, res, pathname) {
     jsonResponse(res, 200, { ok: true }, { "set-cookie": ownerCookie("", req, 0) });
     return true;
   }
-  if (!GOOGLE_CLIENT_ID) {
-    jsonResponse(res, 503, { message: "Google sign-in has not been configured by the game server owner." });
+  if (!robloxAuthConfigured()) {
+    finishAuthRedirect(res, "failed");
     return true;
   }
-  if (!String(req.headers["content-type"] || "").toLowerCase().startsWith("application/json")) {
-    jsonResponse(res, 415, { message: "Sign-in requires a JSON request." });
-    return true;
-  }
-  if (!googleAuthRateLimit(req)) {
+  if (!authRateLimit(req)) {
     jsonResponse(res, 429, { message: "Too many sign-in attempts. Please wait a minute and try again." });
     return true;
   }
 
-  try {
-    const body = await readJsonBody(req);
-    if (typeof body?.credential !== "string" || body.credential.length > 8192) {
-      jsonResponse(res, 400, { message: "Google did not return a valid sign-in credential." });
-      return true;
-    }
-    const verifyUrl = new URL("https://oauth2.googleapis.com/tokeninfo");
-    verifyUrl.searchParams.set("id_token", body.credential);
-    const googleResponse = await fetch(verifyUrl, { signal: AbortSignal.timeout(6000) });
-    if (!googleResponse.ok) {
-      jsonResponse(res, 401, { message: "Google could not verify that sign-in. Please try again." });
-      return true;
-    }
-    const claims = await googleResponse.json();
-    const expiresAt = Number(claims.exp) * 1000;
-    const validIssuer = claims.iss === "accounts.google.com" || claims.iss === "https://accounts.google.com";
-    if (claims.aud !== GOOGLE_CLIENT_ID || !validIssuer || claims.email_verified !== "true"
-      || !/^[0-9]{10,64}$/.test(String(claims.sub || "")) || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
-      jsonResponse(res, 401, { message: "The Google sign-in credential is invalid or expired." });
-      return true;
-    }
-
-    const id = `google:${claims.sub}`;
-    const rawName = typeof claims.name === "string" ? claims.name : "";
-    const safeName = rawName.normalize("NFKD").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 18);
-    const playerName = VALID_USERNAME.test(safeName) ? safeName : `Ranger${String(claims.sub).slice(-5)}`;
-    getProfile(id, playerName);
-
+  if (pathname === "/auth/roblox") {
     const now = Date.now();
-    for (const [sessionKey, session] of Object.entries(database.authSessions)) {
-      if (!session || session.expiresAt <= now) delete database.authSessions[sessionKey];
+    for (const [state, login] of pendingRobloxLogins) {
+      if (login.expiresAt <= now) pendingRobloxLogins.delete(state);
     }
-    const token = crypto.randomBytes(32).toString("base64url");
-    const sessionKey = crypto.createHash("sha256").update(token).digest("hex");
-    database.authSessions[sessionKey] = { id, expiresAt: now + 30 * 24 * 60 * 60 * 1000 };
-    persist();
-    jsonResponse(res, 200, { ok: true }, { "set-cookie": ownerCookie(token, req, 30 * 24 * 60 * 60) });
+    if (pendingRobloxLogins.size >= 1000) {
+      jsonResponse(res, 503, { message: "Too many sign-in attempts are in progress. Please try again shortly." });
+      return true;
+    }
+    const state = crypto.randomBytes(32).toString("base64url");
+    const verifier = crypto.randomBytes(32).toString("base64url");
+    const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
+    pendingRobloxLogins.set(state, { verifier, expiresAt: now + 10 * 60 * 1000 });
+    const authorization = new URL("https://apis.roblox.com/oauth/v1/authorize");
+    authorization.searchParams.set("client_id", ROBLOX_CLIENT_ID);
+    authorization.searchParams.set("redirect_uri", ROBLOX_REDIRECT_URI);
+    authorization.searchParams.set("response_type", "code");
+    authorization.searchParams.set("scope", "openid profile");
+    authorization.searchParams.set("state", state);
+    authorization.searchParams.set("code_challenge", challenge);
+    authorization.searchParams.set("code_challenge_method", "S256");
+    res.writeHead(302, {
+      location: authorization.toString(),
+      "cache-control": "no-store",
+      "set-cookie": authCookie(req, "vp_oauth_state", state, "/auth/roblox/callback", 600)
+    });
+    res.end();
+    return true;
+  }
+
+  const requestUrl = new URL(req.url, "http://localhost");
+  const state = requestUrl.searchParams.get("state") || "";
+  const savedLogin = pendingRobloxLogins.get(state);
+  pendingRobloxLogins.delete(state);
+  const stateCookie = readCookie(req, "vp_oauth_state");
+  const validState = /^[A-Za-z0-9_-]{40,48}$/.test(state) && /^[A-Za-z0-9_-]{40,48}$/.test(stateCookie)
+    && crypto.timingSafeEqual(Buffer.from(state), Buffer.from(stateCookie));
+  const clearStateCookie = authCookie(req, "vp_oauth_state", "", "/auth/roblox/callback", 0);
+  if (!savedLogin || savedLogin.expiresAt <= Date.now() || !validState) {
+    finishAuthRedirect(res, "failed", { "set-cookie": clearStateCookie });
+    return true;
+  }
+  if (requestUrl.searchParams.has("error")) {
+    finishAuthRedirect(res, "cancelled", { "set-cookie": clearStateCookie });
+    return true;
+  }
+  if (!requestUrl.searchParams.get("code")) {
+    finishAuthRedirect(res, "failed", { "set-cookie": clearStateCookie });
+    return true;
+  }
+
+  try {
+    const tokenResponse = await fetch("https://apis.roblox.com/oauth/v1/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code: requestUrl.searchParams.get("code"),
+        redirect_uri: ROBLOX_REDIRECT_URI,
+        client_id: ROBLOX_CLIENT_ID,
+        client_secret: ROBLOX_CLIENT_SECRET,
+        code_verifier: savedLogin.verifier
+      }),
+      redirect: "error",
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!tokenResponse.ok) {
+      finishAuthRedirect(res, "failed", { "set-cookie": clearStateCookie });
+      return true;
+    }
+    const tokenData = await tokenResponse.json();
+    if (typeof tokenData.access_token !== "string" || tokenData.token_type?.toLowerCase() !== "bearer") {
+      finishAuthRedirect(res, "failed", { "set-cookie": clearStateCookie });
+      return true;
+    }
+    const userResponse = await fetch("https://apis.roblox.com/oauth/v1/userinfo", {
+      headers: { authorization: `Bearer ${tokenData.access_token}`, accept: "application/json" },
+      redirect: "error",
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!userResponse.ok) {
+      finishAuthRedirect(res, "failed", { "set-cookie": clearStateCookie });
+      return true;
+    }
+    const claims = await userResponse.json();
+    if (!/^[0-9]{1,20}$/.test(String(claims.sub || ""))) {
+      finishAuthRedirect(res, "failed", { "set-cookie": clearStateCookie });
+      return true;
+    }
+    const id = `roblox:${claims.sub}`;
+    const rawName = typeof claims.preferred_username === "string" ? claims.preferred_username
+      : typeof claims.nickname === "string" ? claims.nickname
+        : typeof claims.name === "string" ? claims.name : "";
+    const safeName = rawName.normalize("NFKD").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 18);
+    const playerName = VALID_USERNAME.test(safeName) ? safeName : `RBLX_${String(claims.sub).slice(-5)}`;
+    getProfile(id, playerName);
+    const token = createPlayerSession(id);
+    finishAuthRedirect(res, "success", {
+      "set-cookie": [
+        clearStateCookie,
+        ownerCookie(token, req, 30 * 24 * 60 * 60)
+      ]
+    });
   } catch (error) {
-    if (error.statusCode) return jsonResponse(res, error.statusCode, { message: error.message });
-    console.error("Google sign-in verification failed:", error.message);
-    jsonResponse(res, 502, { message: "Google sign-in could not be verified right now. Please try again." });
+    console.error("Roblox sign-in verification failed:", error.message);
+    finishAuthRedirect(res, "failed", { "set-cookie": clearStateCookie });
   }
   return true;
 }
 
 function serveStatic(req, res) {
   const url = new URL(req.url, "http://localhost");
+  if (url.pathname === "/event/status") {
+    const now = new Date();
+    const nextStart = new Date(Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth() + (now.getUTCDate() >= 5 ? 1 : 0),
+      5
+    ));
+    res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+    return res.end(JSON.stringify({ active: isAdminAbuseDay(now), nextStart: nextStart.toISOString() }));
+  }
   if (url.pathname === "/health") {
     res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
     return res.end(JSON.stringify({ ok: true, players: [...clients].filter(client => client.ready).length, queued: queue.length, matches: rooms.size }));
@@ -760,7 +888,7 @@ function serveStatic(req, res) {
       "content-type": type,
       "x-content-type-options": "nosniff",
       "referrer-policy": "same-origin",
-      "content-security-policy": "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.googleusercontent.com; connect-src 'self' ws: wss: https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'",
+      "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'",
       "cache-control": "no-cache"
     });
     res.end(content);

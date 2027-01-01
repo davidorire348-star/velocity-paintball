@@ -45,6 +45,9 @@ h1 span { color: var(--lime); }
 .mode-arrow { color: var(--lime); margin-left: auto; font-size: 20px; }
 .play-button { width: min(390px, 94%); height: 59px; margin-top: 13px; border: 0; background: var(--lime); color: #101315; text-align: left; padding: 0 19px; font-size: 12px; font-weight: 900; letter-spacing: 1.4px; transition: background .18s, transform .18s; }
 .play-button:hover { background: #d8ff73; transform: translateY(-2px); }
+.admin-event-banner { width: min(390px,94%); display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 9px 10px; border-left: 2px solid var(--cyan); background: #54d8f00b; color: #aab6b0; font-size: 8px; line-height: 1.45; font-weight: 800; letter-spacing: .4px; }
+.admin-event-banner>span { color: var(--cyan); }.admin-event-banner.is-live { border-left-color: var(--lime); background: #c7f34a12; color: #e4eddf; }.admin-event-banner.is-live>span { color: var(--lime); }
+.mode-menu button:disabled { cursor: not-allowed; opacity: .56; }.mode-menu button:disabled:hover { background: transparent; }
 .play-button > span { margin-right: 12px; font-size: 11px; }
 kbd { float: right; margin-top: -2px; padding: 5px 7px; border: 1px solid #1013154d; font: 800 8px "DM Sans", sans-serif; }
 .quick-stats { margin-top: 28px; display: flex; align-items: center; gap: 18px; color: #d0d5ce; font-size: 12px; font-weight: 800; }
@@ -226,6 +229,8 @@ kbd { float: right; margin-top: -2px; padding: 5px 7px; border: 1px solid #10131
 .account-signout { display: block; margin-top: 14px; padding: 10px 13px; border: 1px solid #ffffff24; background: transparent; color: #c7d0c9; font-size: 9px; font-weight: 900; letter-spacing: 1px; }
 .account-note { display: block; margin-top: 13px; color: #77827b; font-size: 9px; }
 .mobile-controls { display: none; }
+.admin-power-button { display: none; position: absolute; z-index: 4; top: 52px; left: 50%; transform: translateX(-50%); padding: 9px 13px; border: 1px solid #c7f34a99; background: #131a14eb; color: var(--lime); font-size: 9px; font-weight: 900; letter-spacing: .8px; box-shadow: 0 0 18px #c7f34a24; touch-action: manipulation; }
+.admin-event-active .admin-power-button:not(.hidden) { display: block; }.admin-power-button small { margin-left: 8px; padding: 2px 4px; border: 1px solid #ffffff30; color: #e1e8dd; font-size: 7px; }.admin-power-button:disabled { border-color: #ffffff30; color: #a2aaa2; opacity: .78; }
 @media (max-width: 760px) {
   .app-shell { padding: 0 20px; }.topbar { height: 66px; }.main-nav { margin-left: 27px; gap: 17px; }.nav-link { font-size: 9px; }.player-chip { font-size: 0; gap: 6px; }.player-chip .online-dot { font-size: initial; }.level-tag { font-size: 8px; }
   .lobby { height: calc(100vh - 95px); min-height: 620px; }.lobby-content { width: 100%; padding-top: 71px; }.lobby-art { inset: 0 0 0 13%; opacity: .58; }.lobby-backdrop { background: linear-gradient(90deg,#101315f7 1%,#101315c9 68%,#10131550); }
@@ -252,6 +257,7 @@ kbd { float: right; margin-top: -2px; padding: 5px 7px; border: 1px solid #10131
   .aim-assist-toggle { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); padding: 7px 9px; border: 1px solid #c7f34a66; background: #101816d9; color: var(--lime); font-size: 7px; font-weight: 900; letter-spacing: .8px; pointer-events: auto; touch-action: manipulation; }
   .aim-assist-toggle[aria-pressed="false"] { border-color: #ffffff30; color: #aab4ad; }
   .touch-action { position: absolute; display: grid; place-items: center; border: 1px solid #ffffff70; border-radius: 50%; background: #171d1be8; pointer-events: auto; touch-action: none; }
+  .admin-power-button { top: 50px; pointer-events: auto; }
   .touch-fire { right: max(25px,env(safe-area-inset-right)); bottom: max(163px,calc(env(safe-area-inset-bottom) + 146px)); width: 66px; height: 66px; background: #c7f34aeb; color: #101315; font-size: 10px; font-weight: 900; letter-spacing: .7px; box-shadow: 0 0 20px #c7f34a35; }
   .touch-reload { right: max(101px,calc(env(safe-area-inset-right) + 84px)); bottom: max(174px,calc(env(safe-area-inset-bottom) + 158px)); width: 43px; height: 43px; color: var(--cyan); font-size: 24px; }
   .match-start { z-index: 5; }
