@@ -18,6 +18,10 @@ Use the [Render deployment blueprint](https://render.com/deploy?repo=https://git
 
 Set `ROBLOX_CLIENT_ID`, `ROBLOX_CLIENT_SECRET`, and `ROBLOX_REDIRECT_URI` in the Render service environment. The callback must exactly match the one registered in the Roblox Creator Hub: `https://<your-service>.onrender.com/auth/roblox/callback`. The blueprint generates a private owner key; only the Render service owner should use it.
 
+## Play from GitHub Pages
+
+The GitHub Actions workflow publishes the static game to `https://davidorire348-star.github.io/velocity-paintball/`. If Pages is not enabled for the repository, open **Settings → Pages** and select **GitHub Actions** as the build source. The Pages build includes only the browser files and supports local bot/practice matches with progress saved in that browser. Roblox sign-in, chat, online matchmaking, and server-backed purchases require the Node.js server deployed on Render.
+
 ## Play and owner tools
 
 - Select **Online Duel** and search to find another connected player. A match uses the selected arena, lasts up to three minutes, and is first to 10 tags.

@@ -3,6 +3,7 @@
   const match = document.querySelector("#match");
   const canvas = document.querySelector("#arena");
   const ctx = canvas.getContext("2d");
+  const isStaticPages = location.protocol === "file:" || location.hostname.endsWith(".github.io");
   const playButton = document.querySelector("#playButton");
   const timerLabel = document.querySelector("#timer");
   const blueScoreLabel = document.querySelector("#blueScore");
@@ -121,12 +122,14 @@
     authenticated = isAuthenticated;
     const button = document.querySelector("#accountOpen");
     const signOut = document.querySelector("#accountSignOut");
-    button.textContent = isAuthenticated ? "ACCOUNT" : "SIGN IN";
+    button.textContent = isStaticPages ? "LOCAL SAVE" : isAuthenticated ? "ACCOUNT" : "SIGN IN";
     button.setAttribute("aria-label", isAuthenticated ? "Manage your game account" : "Sign in to your game account");
     signOut.classList.toggle("hidden", !isAuthenticated);
-    document.querySelector("#accountStatus").textContent = isAuthenticated
-      ? `Signed in as ${profile.name}. Your profile is saved to this game server.`
-      : "Sign in with Roblox to keep your game profile, credits, and gear on this server.";
+    document.querySelector("#accountStatus").textContent = isStaticPages
+      ? "Your guest profile saves in this browser. Roblox sign-in and synced progress require the online game server."
+      : isAuthenticated
+        ? `Signed in as ${profile.name}. Your profile is saved to this game server.`
+        : "Sign in with Roblox to keep your game profile, credits, and gear on this server.";
   }
 
   document.querySelector("#accountOpen").addEventListener("click", () => {
@@ -145,6 +148,17 @@
       document.querySelector("#accountStatus").textContent = error.message;
     }
   });
+  if (isStaticPages) {
+    const signInButton = document.querySelector("#robloxSignInButton");
+    signInButton.href = "#";
+    signInButton.textContent = "SIGN-IN REQUIRES ONLINE SERVER";
+    signInButton.setAttribute("aria-disabled", "true");
+    signInButton.addEventListener("click", event => {
+      event.preventDefault();
+      toastMessage("Roblox sign-in is available on the online game server.");
+    });
+    document.querySelector(".account-note").textContent = "GitHub Pages saves guest progress in this browser only.";
+  }
   const signInResult = new URLSearchParams(location.search).get("signin");
   if (signInResult === "success") toastMessage("Roblox account connected.");
   else if (signInResult === "failed") toastMessage("Roblox sign-in could not be completed.");
@@ -160,7 +174,7 @@
   function setConnectionStatus(online, message) {
     const status = document.querySelector("#serverStatus");
     status.classList.toggle("online", online);
-    status.querySelector("b").textContent = online ? "ONLINE" : "OFFLINE";
+    status.querySelector("b").textContent = isStaticPages ? "LOCAL PLAY" : online ? "ONLINE" : "OFFLINE";
     document.querySelector("#chatStatus").textContent = message || (online ? "Lobby chat · messages are public." : "Reconnecting to the game server...");
     document.querySelector("#chatForm input").disabled = !online;
     if (!online && (selectedMode === "duel" || selectedMode === "admin")) document.querySelector("#playButtonLabel").textContent = queueing ? "CANCEL SEARCH" : "SERVER OFFLINE";
@@ -213,6 +227,10 @@
   }
 
   function connectSocket() {
+    if (isStaticPages) {
+      setConnectionStatus(false, "GitHub Pages supports bot and practice play. Online features require the game server.");
+      return;
+    }
     if (!("WebSocket" in window)) {
       setConnectionStatus(false, "This browser does not support online play.");
       return;
@@ -353,6 +371,14 @@
     practice: ["PRACTICE RANGE", "SOLO AIM TRAINING · NO TIMER", "START PRACTICE"]
   };
   async function refreshAdminEventStatus() {
+    if (isStaticPages) {
+      adminEventAvailable = false;
+      document.querySelector("#adminEventMode").disabled = true;
+      document.querySelector("#adminEventModeDetails").textContent = "ONLINE EVENT · USE THE SERVER VERSION";
+      document.querySelector("#adminEventStatus").textContent = "GITHUB PAGES · BOT AND PRACTICE PLAY";
+      document.querySelector("#adminEventBanner").classList.remove("is-live");
+      return;
+    }
     try {
       const response = await fetch("/event/status", { cache: "no-store" });
       if (!response.ok) throw new Error(`Event status returned ${response.status}.`);
@@ -395,9 +421,21 @@
   }
   refreshAdminEventStatus();
   window.setInterval(refreshAdminEventStatus, 30000);
+  if (isStaticPages) {
+    setAccountState(false);
+    document.querySelector('[data-mode="duel"]').disabled = true;
+    document.querySelector('[data-mode="admin"]').disabled = true;
+    document.querySelector(".quick-stats").classList.add("hidden");
+    document.querySelector("#accountTitle").textContent = "LOCAL GAME PROFILE";
+    document.querySelector("#accountOpen").setAttribute("aria-label", "View local game profile");
+  }
   document.querySelector("#modeMenu").addEventListener("click", event => {
     const button = event.target.closest("[data-mode]");
     if (!button) return;
+    if (button.disabled && isStaticPages) {
+      toastMessage("Online modes require the game server.");
+      return;
+    }
     if (button.disabled || (button.dataset.mode === "admin" && !adminEventAvailable)) {
       toastMessage("Admin Abuse opens on the 5th day of each month (UTC).");
       return;

@@ -226,6 +226,8 @@ kbd { float: right; margin-top: -2px; padding: 5px 7px; border: 1px solid #10131
 .account-panel h2 { margin: 9px 0; font: 900 27px "Arial Narrow",Impact,sans-serif; }
 .account-panel p { margin: 0 0 18px; color: #aeb7b0; font-size: 11px; line-height: 1.5; }
 .account-close { position: absolute; top: 9px; right: 12px; border: 0; background: transparent; color: #afb7b1; font-size: 23px; }
+.roblox-signin-button { display: block; padding: 13px; background: var(--lime); color: var(--ink); text-align: center; text-decoration: none; font-size: 10px; font-weight: 900; letter-spacing: 1px; }
+.roblox-signin-button[aria-disabled="true"] { opacity: .58; cursor: not-allowed; }
 .account-signout { display: block; margin-top: 14px; padding: 10px 13px; border: 1px solid #ffffff24; background: transparent; color: #c7d0c9; font-size: 9px; font-weight: 900; letter-spacing: 1px; }
 .account-note { display: block; margin-top: 13px; color: #77827b; font-size: 9px; }
 .mobile-controls { display: none; }
